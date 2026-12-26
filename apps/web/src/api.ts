@@ -1,0 +1,107 @@
+export type OpponentId = "recreational" | "amateur" | "tag" | "gto" | "exploiter";
+
+export interface LegalActions {
+  fold: boolean;
+  check: boolean;
+  call: boolean;
+  callAmount: number;
+  bet: boolean;
+  raise: boolean;
+  minTo: number;
+  maxTo: number;
+  allin: boolean;
+  allinTo: number;
+}
+
+export interface PublicPlayer {
+  stack: number;
+  bet: number;
+  contributed: number;
+  hole: [string, string] | null;
+  folded: boolean;
+  allIn: boolean;
+}
+
+export interface SessionPayload {
+  opponent: OpponentId;
+  demoOpponent: OpponentId;
+  hiddenCoach: boolean;
+  mode: "play" | "demo";
+  stacks: [number, number];
+  handsPlayed: number;
+  heroNetBb: number;
+  bbPer100: number;
+  gtoMatchRate: number;
+  leaks: Array<{ label: string; count: number }>;
+  blueprint: { iterations: number; infosets: number; trainedAt: string } | null;
+  hand: {
+    handId: number;
+    button: 0 | 1;
+    street: string;
+    board: string[];
+    players: [PublicPlayer, PublicPlayer];
+    pot: number;
+    toAct: 0 | 1;
+    currentBet: number;
+    legal: LegalActions | null;
+    log: Array<{ player: 0 | 1; street: string; action: { type: string; amount?: number }; potAfter: number }>;
+    result: { winners: Array<0 | 1>; payouts: [number, number]; showdown: boolean; reason: string } | null;
+    hero: 0 | 1;
+  } | null;
+  advice: {
+    hand: string;
+    mix: Array<{ code: string; label: string; frequency: number; ev: number | null }>;
+    recommended: string;
+    equity: number | null;
+    potOdds: number | null;
+    reason: string;
+    source: "blueprint" | "heuristic";
+  } | null;
+  grades: Array<{
+    mapped: string;
+    frequency: number;
+    gtoMatch: boolean;
+    evLoss: number | null;
+    note: string;
+  }>;
+  review: Array<{
+    mapped: string;
+    frequency: number;
+    gtoMatch: boolean;
+    evLoss: number | null;
+    note: string;
+  }>;
+}
+
+async function request(path: string, init?: RequestInit): Promise<SessionPayload> {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.error ?? "Request failed");
+  }
+  return data as SessionPayload;
+}
+
+export function startSession(body: {
+  opponent: OpponentId;
+  hiddenCoach: boolean;
+  mode: "play" | "demo";
+  demoOpponent: OpponentId;
+}): Promise<SessionPayload> {
+  return request("/api/session/start", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function sendAction(action: { type: string; amount?: number }): Promise<SessionPayload> {
+  return request("/api/action", { method: "POST", body: JSON.stringify(action) });
+}
+
+export function nextHand(): Promise<SessionPayload> {
+  return request("/api/hand/next", { method: "POST" });
+}
+
+export function showReview(): Promise<SessionPayload> {
+  return request("/api/review/show", { method: "POST" });
+}

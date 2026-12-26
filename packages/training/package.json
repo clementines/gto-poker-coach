@@ -1,0 +1,16 @@
+{
+  "name": "@gto/training",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "kuhn": "node dist/cli.js kuhn",
+    "train": "node dist/cli.js holdem"
+  },
+  "dependencies": {
+    "@gto/engine": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

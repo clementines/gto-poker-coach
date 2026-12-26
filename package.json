@@ -1,0 +1,24 @@
+{
+  "name": "gto-poker-coach",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Heads-up No-Limit Hold'em GTO coaching table",
+  "workspaces": [
+    "packages/engine",
+    "packages/training",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @gto/engine && concurrently -n server,web -c cyan,magenta \"npm run dev -w @gto/server\" \"npm run dev -w @gto/web\"",
+    "build": "npm run build -w @gto/engine && npm run build -w @gto/training && npm run build -w @gto/server && npm run build -w @gto/web",
+    "test": "npm run test -w @gto/engine",
+    "train:kuhn": "npm run build -w @gto/engine && npm run kuhn -w @gto/training",
+    "train": "npm run build -w @gto/engine && npm run train -w @gto/training",
+    "start": "npm run build && npm run start -w @gto/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}
