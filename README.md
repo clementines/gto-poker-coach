@@ -16,6 +16,18 @@ Open http://127.0.0.1:5173. The API listens on http://127.0.0.1:8787.
 
 If `data/blueprint.json` is missing, the server trains a starter blueprint on first launch.
 
+## Auth
+
+Play requires Cognito Lite email/password sign-in. Copy `.env.example` to `.env` and fill in:
+
+- `COGNITO_USER_POOL_ID` / `VITE_COGNITO_USER_POOL_ID`
+- `COGNITO_CLIENT_ID` / `VITE_COGNITO_CLIENT_ID`
+- `COGNITO_REGION` / `VITE_COGNITO_REGION`
+
+Use a public app client with no secret. Enable `ALLOW_USER_PASSWORD_AUTH` and `ALLOW_REFRESH_TOKEN_AUTH`. Treat email as the username and auto-verify email. Stay on the Cognito Lite tier.
+
+`/api/health` stays public. Every other `/api/*` route and `/ws` connection needs a valid Cognito access token.
+
 ## What you can do
 
 - Play against recreational, aggressive amateur, TAG, GTO, or exploitative opponents

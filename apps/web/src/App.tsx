@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   nextHand,
   sendAction,
@@ -7,6 +7,9 @@ import {
   type OpponentId,
   type SessionPayload,
 } from "./api";
+import { AuthScreen } from "./AuthScreen";
+import { restoreSession, signOut, type CognitoSession } from "./auth";
+import { connectPlaySocket } from "./socket";
 
 const OPPONENTS: Array<{ id: OpponentId; name: string; blurb: string }> = [
   { id: "recreational", name: "Recreational", blurb: "Loose, passive, calls too much" },
@@ -38,6 +41,8 @@ function CardView({ code, hidden = false }: { code?: string | null; hidden?: boo
 }
 
 export function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [authSession, setAuthSession] = useState<CognitoSession | null>(null);
   const [opponent, setOpponent] = useState<OpponentId>("tag");
   const [demoOpponent, setDemoOpponent] = useState<OpponentId>("recreational");
   const [hiddenCoach, setHiddenCoach] = useState(false);
@@ -46,6 +51,42 @@ export function App() {
   const [betTo, setBetTo] = useState(300);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void restoreSession().then((next) => {
+      if (cancelled) return;
+      setAuthSession(next);
+      setAuthReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authSession) return;
+    let socket: WebSocket | null = null;
+    let closed = false;
+    void connectPlaySocket()
+      .then((next) => {
+        if (closed) {
+          next.close();
+          return;
+        }
+        socket = next;
+        next.addEventListener("close", () => {
+          if (!closed) setError("The play socket disconnected. Refresh and sign in again.");
+        });
+      })
+      .catch((err) => {
+        if (!closed) setError(err instanceof Error ? err.message : "Could not open the play socket");
+      });
+    return () => {
+      closed = true;
+      socket?.close();
+    };
+  }, [authSession]);
 
   const hand = session?.hand ?? null;
   const hero = hand?.players[0];
@@ -78,6 +119,18 @@ export function App() {
     }
   }
 
+  if (!authReady) {
+    return (
+      <div className="app">
+        <p className="hint">Checking sign-in…</p>
+      </div>
+    );
+  }
+
+  if (!authSession) {
+    return <AuthScreen onSignedIn={setAuthSession} />;
+  }
+
   return (
     <div className="app">
       <header>
@@ -85,10 +138,26 @@ export function App() {
           <p className="eyebrow">Heads-up No-Limit Hold'em</p>
           <h1>GTO Coach</h1>
         </div>
-        <p className="lede">
-          Play 100 bb heads-up against opponents with different skill and rationality. The coach grades each decision
-          against an abstracted MCCFR strategy.
-        </p>
+        <div className="header-side">
+          <p className="lede">
+            Play 100 bb heads-up against opponents with different skill and rationality. The coach grades each decision
+            against an abstracted MCCFR strategy.
+          </p>
+          <div className="account">
+            <span>{authSession.email}</span>
+            <button
+              type="button"
+              onClick={() => {
+                signOut();
+                setAuthSession(null);
+                setSession(null);
+                setError(null);
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
       </header>
 
       <section className="controls">

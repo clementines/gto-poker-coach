@@ -7,4 +7,7 @@ apps/web/dist/
 *.log
 .DS_Store
 .env
+.env.local
+apps/web/.env
+apps/web/.env.local
 .venv/
