@@ -12,9 +12,9 @@ npm run train -- 20000
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. The API listens on http://127.0.0.1:8787.
+Open http://127.0.0.1:5173. The API listens on port `8787` (`PORT` overrides that).
 
-If `data/blueprint.json` is missing, the server trains a starter blueprint on first launch.
+Train a blueprint before starting the server. If `data/blueprint.json` is missing, startup fails. The server loads that file from disk and does not train.
 
 ## Auth
 
@@ -50,6 +50,29 @@ npm run train
 ```
 
 `train` writes `data/blueprint.json`. More iterations produce a stabler strategy and take longer. The shipped local blueprint in this workspace was trained for 40,000 iterations. The GTO opponent samples well-visited solver spots and falls back to a tight baseline on thin spots, because a short abstracted train is still noisy.
+
+## Production
+
+```bash
+npm install
+npm run train -- 20000
+npm start
+```
+
+`npm start` runs `scripts/start-production.sh`. That script refuses to start without `data/blueprint.json`, builds the engine, server, and web app, then starts one Node process. The process binds `0.0.0.0`, reads `PORT` from the environment (default `8787`), serves `apps/web/dist` and the API from the same origin, and loads the blueprint from disk.
+
+## Lightsail
+
+This repository does not create AWS resources. Host the app on one Lightsail Linux instance with 1 GB of RAM. The $5 / 0.5 GB plan is too small for the loaded blueprint.
+
+1. Train the blueprint on a laptop with `npm run train`. Copy `data/blueprint.json` to the instance. Do not train on the Lightsail box.
+2. Install Node.js 20 or newer. Copy the repository, or copy the built server, `apps/web/dist`, and the blueprint.
+3. Copy `.env.example` to `.env` and fill in the Cognito Lite pool, client, and region. Set `PORT` if you are not using `8787`.
+4. Run `npm ci` and `npm start`. Keep the process alive with a restart policy such as systemd.
+5. Point the browser at the instance. The same Node process serves the React app, `/api`, and `/ws`.
+6. Open only 80/443, or 80 plus the app port if no domain is ready yet. If you already own a domain, terminate TLS with Caddy in front of the Node process.
+
+Cognito stays on the Lite tier. Do not add snapshots, a load balancer, a managed database, or a CDN for this small-group setup.
 
 ## Tests
 

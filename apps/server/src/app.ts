@@ -5,12 +5,7 @@ import { createServer, type Server } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import {
-  loadBlueprint,
-  saveBlueprint,
-  trainHoldem,
-  type BlueprintFile,
-} from "@gto/engine";
+import { loadBlueprint, type BlueprintFile } from "@gto/engine";
 import { extractSocketToken, missingCognitoConfig, requireAuth, verifyAccessToken } from "./auth.js";
 import { registerPlayRoutes } from "./play.js";
 import { SessionStore } from "./session.js";
@@ -18,15 +13,19 @@ import { TableHub } from "./table.js";
 import { registerTableRoutes } from "./table-routes.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const defaultBlueprintPath = resolve(root, "data/blueprint.json");
-const webDist = resolve(root, "apps/web/dist");
+export const defaultBlueprintPath = resolve(root, "data/blueprint.json");
+export const defaultWebDist = resolve(root, "apps/web/dist");
+
+export function missingBlueprintMessage(path: string): string {
+  return `Blueprint not found at ${path}. Train locally with npm run train and copy data/blueprint.json to this machine. The server does not train.`;
+}
 
 export interface CoachAppOptions {
   store?: SessionStore;
   tables?: TableHub;
   reconnectWindowMs?: number;
   blueprintPath?: string;
-  trainIfMissing?: boolean;
+  webDist?: string;
 }
 
 export interface CoachApp {
@@ -37,13 +36,15 @@ export interface CoachApp {
   tables: TableHub;
   ensureBlueprint: () => void;
   getBlueprint: () => BlueprintFile | null;
+  blueprintPath: string;
+  webDist: string;
 }
 
 export function createCoachApp(options: CoachAppOptions = {}): CoachApp {
   const blueprintPath = options.blueprintPath ?? defaultBlueprintPath;
-  const trainIfMissing = options.trainIfMissing ?? true;
+  const webDist = options.webDist ?? defaultWebDist;
   const store = options.store ?? new SessionStore();
-  let blueprint = loadBlueprint(blueprintPath);
+  const blueprint = loadBlueprint(blueprintPath);
   const tables =
     options.tables ??
     new TableHub({
@@ -66,13 +67,8 @@ export function createCoachApp(options: CoachAppOptions = {}): CoachApp {
   }
 
   function ensureBlueprint(): void {
-    if (blueprint || !trainIfMissing) return;
-    console.log("No blueprint found. Training a starter strategy...");
-    const iterations = 12_000;
-    const trained = trainHoldem(iterations, 11, (done, infosets) => {
-      console.log(`  ${done}/${iterations} iterations, ${infosets} infosets`);
-    });
-    blueprint = saveBlueprint(blueprintPath, trained, iterations);
+    if (blueprint) return;
+    throw new Error(missingBlueprintMessage(blueprintPath));
   }
 
   const app = express();
@@ -136,7 +132,17 @@ export function createCoachApp(options: CoachAppOptions = {}): CoachApp {
       });
   });
 
-  return { app, server, sockets, store, tables, ensureBlueprint, getBlueprint: () => blueprint };
+  return {
+    app,
+    server,
+    sockets,
+    store,
+    tables,
+    ensureBlueprint,
+    getBlueprint: () => blueprint,
+    blueprintPath,
+    webDist,
+  };
 }
 
 export { missingCognitoConfig };
