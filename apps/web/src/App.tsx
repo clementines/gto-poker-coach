@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  getSession,
   nextHand,
   sendAction,
   showReview,
@@ -68,6 +69,13 @@ export function App() {
     if (!authSession) return;
     let socket: WebSocket | null = null;
     let closed = false;
+    void getSession()
+      .then((next) => {
+        if (!closed) setSession(next);
+      })
+      .catch((err) => {
+        if (!closed) setError(err instanceof Error ? err.message : "Could not load your table");
+      });
     void connectPlaySocket()
       .then((next) => {
         if (closed) {

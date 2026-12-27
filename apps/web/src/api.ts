@@ -75,7 +75,7 @@ export interface SessionPayload {
   }>;
 }
 
-async function request(path: string, init?: RequestInit): Promise<SessionPayload> {
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getAccessToken();
   if (!token) {
     throw new Error("Sign in required");
@@ -91,7 +91,11 @@ async function request(path: string, init?: RequestInit): Promise<SessionPayload
   if (!response.ok) {
     throw new Error(data.error ?? "Request failed");
   }
-  return data as SessionPayload;
+  return data as T;
+}
+
+export function getSession(): Promise<SessionPayload | null> {
+  return request<SessionPayload | null>("/api/session");
 }
 
 export function startSession(body: {
@@ -100,17 +104,17 @@ export function startSession(body: {
   mode: "play" | "demo";
   demoOpponent: OpponentId;
 }): Promise<SessionPayload> {
-  return request("/api/session/start", { method: "POST", body: JSON.stringify(body) });
+  return request<SessionPayload>("/api/session/start", { method: "POST", body: JSON.stringify(body) });
 }
 
 export function sendAction(action: { type: string; amount?: number }): Promise<SessionPayload> {
-  return request("/api/action", { method: "POST", body: JSON.stringify(action) });
+  return request<SessionPayload>("/api/action", { method: "POST", body: JSON.stringify(action) });
 }
 
 export function nextHand(): Promise<SessionPayload> {
-  return request("/api/hand/next", { method: "POST" });
+  return request<SessionPayload>("/api/hand/next", { method: "POST" });
 }
 
 export function showReview(): Promise<SessionPayload> {
-  return request("/api/review/show", { method: "POST" });
+  return request<SessionPayload>("/api/review/show", { method: "POST" });
 }

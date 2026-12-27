@@ -28,6 +28,8 @@ Use a public app client with no secret. Enable `ALLOW_USER_PASSWORD_AUTH` and `A
 
 `/api/health` stays public. Every other `/api/*` route and `/ws` connection needs a valid Cognito access token.
 
+Each signed-in user gets an independent AI table, keyed by Cognito user id. Opponent choice, coach advice, hidden-coach review, and session stats stay on that user's session.
+
 ## What you can do
 
 - Play against recreational, aggressive amateur, TAG, GTO, or exploitative opponents
