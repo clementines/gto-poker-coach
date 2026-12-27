@@ -233,7 +233,14 @@ test("the live coach app keeps health public and still requires auth for session
       body: JSON.stringify({ opponent: "tag" }),
     });
     assert.equal(started.status, 401);
+    const table = await fetch(`${baseUrl}/api/table/create`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(table.status, 401);
     assert.equal(coach.store.size, 0);
+    assert.equal(coach.tables.size, 0);
   } finally {
     if (previousPool === undefined) delete process.env.COGNITO_USER_POOL_ID;
     else process.env.COGNITO_USER_POOL_ID = previousPool;

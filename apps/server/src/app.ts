@@ -14,6 +14,8 @@ import {
 import { extractSocketToken, missingCognitoConfig, requireAuth, verifyAccessToken } from "./auth.js";
 import { registerPlayRoutes } from "./play.js";
 import { SessionStore } from "./session.js";
+import { TableHub } from "./table.js";
+import { registerTableRoutes } from "./table-routes.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const defaultBlueprintPath = resolve(root, "data/blueprint.json");
@@ -21,6 +23,8 @@ const webDist = resolve(root, "apps/web/dist");
 
 export interface CoachAppOptions {
   store?: SessionStore;
+  tables?: TableHub;
+  reconnectWindowMs?: number;
   blueprintPath?: string;
   trainIfMissing?: boolean;
 }
@@ -30,6 +34,7 @@ export interface CoachApp {
   server: Server;
   sockets: WebSocketServer;
   store: SessionStore;
+  tables: TableHub;
   ensureBlueprint: () => void;
   getBlueprint: () => BlueprintFile | null;
 }
@@ -39,6 +44,16 @@ export function createCoachApp(options: CoachAppOptions = {}): CoachApp {
   const trainIfMissing = options.trainIfMissing ?? true;
   const store = options.store ?? new SessionStore();
   let blueprint = loadBlueprint(blueprintPath);
+  const tables =
+    options.tables ??
+    new TableHub({
+      reconnectWindowMs: options.reconnectWindowMs,
+      getStrategyTable: () => blueprint?.table ?? null,
+      getBlueprintInfo: () =>
+        blueprint
+          ? { iterations: blueprint.iterations, infosets: blueprint.infosets, trainedAt: blueprint.trainedAt }
+          : null,
+    });
 
   function table() {
     return blueprint?.table ?? null;
@@ -81,6 +96,7 @@ export function createCoachApp(options: CoachAppOptions = {}): CoachApp {
     getBlueprintInfo: blueprintInfo,
     ensureBlueprint,
   });
+  registerTableRoutes(app, tables, ensureBlueprint);
 
   if (existsSync(webDist)) {
     app.use(express.static(webDist));
@@ -108,6 +124,7 @@ export function createCoachApp(options: CoachAppOptions = {}): CoachApp {
       .then((user) => {
         sockets.handleUpgrade(req, socket, head, (ws) => {
           ws.send(JSON.stringify({ type: "ready", sub: user.sub }));
+          tables.attachSocket(user.sub, ws);
         });
       })
       .catch((error: unknown) => {
@@ -119,7 +136,7 @@ export function createCoachApp(options: CoachAppOptions = {}): CoachApp {
       });
   });
 
-  return { app, server, sockets, store, ensureBlueprint, getBlueprint: () => blueprint };
+  return { app, server, sockets, store, tables, ensureBlueprint, getBlueprint: () => blueprint };
 }
 
 export { missingCognitoConfig };
