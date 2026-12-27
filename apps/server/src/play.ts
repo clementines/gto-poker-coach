@@ -30,7 +30,12 @@ export function registerPlayRoutes(app: Express, deps: PlayRouteDeps): void {
   app.post("/api/session/start", (req, res) => {
     const id = userId(req, res);
     if (!id) return;
-    deps.ensureBlueprint();
+    try {
+      deps.ensureBlueprint();
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : "Blueprint is not loaded" });
+      return;
+    }
     const opponent = (req.body?.opponent ?? "tag") as OpponentId;
     const hiddenCoach = Boolean(req.body?.hiddenCoach);
     const mode = (req.body?.mode ?? "play") as Mode;

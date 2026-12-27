@@ -546,7 +546,7 @@ export function App() {
                 Blueprint: {view.blueprint.infosets} infosets from {view.blueprint.iterations} iterations.
               </p>
             ) : (
-              <p className="hint">No blueprint loaded yet. The server trains one on first start.</p>
+              <p className="hint">No blueprint loaded. Train locally and copy data/blueprint.json to the server.</p>
             )}
           </section>
         </aside>

@@ -217,7 +217,7 @@ test("the live coach app keeps health public and still requires auth for session
   const previousClient = process.env.COGNITO_CLIENT_ID;
   delete process.env.COGNITO_USER_POOL_ID;
   delete process.env.COGNITO_CLIENT_ID;
-  const coach = createCoachApp({ trainIfMissing: false });
+  const coach = createCoachApp();
   await new Promise<void>((resolve) => coach.server.listen(0, "127.0.0.1", resolve));
   const address = coach.server.address();
   assert.ok(address && typeof address === "object");
