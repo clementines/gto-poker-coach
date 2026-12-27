@@ -30,6 +30,10 @@ Use a public app client with no secret. Enable `ALLOW_USER_PASSWORD_AUTH` and `A
 
 Each signed-in user gets an independent AI table, keyed by Cognito user id. Opponent choice, coach advice, hidden-coach review, and session stats stay on that user's session.
 
+## Play a friend
+
+One signed-in player creates a table and shares the short invite code. The other signed-in player joins with that code. The server deals the cards and checks every action. Each player only sees their own hole cards until showdown. Coach advice is optional, private to the player who asked, and never includes the opponent's cards. If a player disconnects, the seat is held for 30 seconds; after that the server folds if it is their turn, otherwise it pauses the table.
+
 ## What you can do
 
 - Play against recreational, aggressive amateur, TAG, GTO, or exploitative opponents

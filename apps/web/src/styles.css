@@ -320,6 +320,20 @@ dd {
   gap: 8px;
 }
 
+.invite {
+  margin: 0;
+  color: #f4efe4;
+}
+
+.invite strong {
+  letter-spacing: 0.12em;
+  font-size: 20px;
+}
+
+.panel > button {
+  margin-bottom: 12px;
+}
+
 @media (max-width: 900px) {
   header,
   main {

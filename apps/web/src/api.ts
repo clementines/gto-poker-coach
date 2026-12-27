@@ -118,3 +118,59 @@ export function nextHand(): Promise<SessionPayload> {
 export function showReview(): Promise<SessionPayload> {
   return request<SessionPayload>("/api/review/show", { method: "POST" });
 }
+
+export interface TablePayload {
+  kind: "pvp";
+  inviteCode: string;
+  status: "waiting" | "playing" | "paused";
+  paused: boolean;
+  pauseReason: string | null;
+  reconnectWindowMs: number;
+  seat: 0 | 1;
+  hiddenCoach: boolean;
+  you: { connected: boolean };
+  opponent: { seated: boolean; connected: boolean };
+  stacks: [number, number];
+  handsPlayed: number;
+  heroNetBb: number;
+  bbPer100: number;
+  gtoMatchRate: number;
+  leaks: Array<{ label: string; count: number }>;
+  blueprint: { iterations: number; infosets: number; trainedAt: string } | null;
+  hand: SessionPayload["hand"];
+  advice: SessionPayload["advice"];
+  grades: SessionPayload["grades"];
+  review: SessionPayload["review"];
+}
+
+export function getTable(): Promise<TablePayload | null> {
+  return request<TablePayload | null>("/api/table");
+}
+
+export function createTable(body: { hiddenCoach: boolean }): Promise<TablePayload> {
+  return request<TablePayload>("/api/table/create", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function joinTable(body: { code: string; hiddenCoach: boolean }): Promise<TablePayload> {
+  return request<TablePayload>("/api/table/join", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function sendTableAction(action: { type: string; amount?: number }): Promise<TablePayload> {
+  return request<TablePayload>("/api/table/action", { method: "POST", body: JSON.stringify(action) });
+}
+
+export function nextTableHand(): Promise<TablePayload> {
+  return request<TablePayload>("/api/table/hand/next", { method: "POST" });
+}
+
+export function askTableCoach(): Promise<TablePayload> {
+  return request<TablePayload>("/api/table/coach", { method: "POST" });
+}
+
+export function showTableReview(): Promise<TablePayload> {
+  return request<TablePayload>("/api/table/review/show", { method: "POST" });
+}
+
+export function leaveTable(): Promise<null> {
+  return request<null>("/api/table/leave", { method: "POST" });
+}

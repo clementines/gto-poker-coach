@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  askTableCoach,
+  createTable,
   getSession,
+  getTable,
+  joinTable,
+  leaveTable,
   nextHand,
+  nextTableHand,
   sendAction,
+  sendTableAction,
   showReview,
+  showTableReview,
   startSession,
   type OpponentId,
   type SessionPayload,
+  type TablePayload,
 } from "./api";
 import { AuthScreen } from "./AuthScreen";
 import { restoreSession, signOut, type CognitoSession } from "./auth";
@@ -21,6 +30,8 @@ const OPPONENTS: Array<{ id: OpponentId; name: string; blurb: string }> = [
 ];
 
 const SUIT: Record<string, string> = { c: "♣", d: "♦", h: "♥", s: "♠" };
+
+type PlayMode = "play" | "demo" | "friend";
 
 function bb(chips: number): string {
   return `${(chips / 100).toFixed(1)} bb`;
@@ -47,8 +58,10 @@ export function App() {
   const [opponent, setOpponent] = useState<OpponentId>("tag");
   const [demoOpponent, setDemoOpponent] = useState<OpponentId>("recreational");
   const [hiddenCoach, setHiddenCoach] = useState(false);
-  const [mode, setMode] = useState<"play" | "demo">("play");
+  const [mode, setMode] = useState<PlayMode>("play");
   const [session, setSession] = useState<SessionPayload | null>(null);
+  const [table, setTable] = useState<TablePayload | null>(null);
+  const [inviteInput, setInviteInput] = useState("");
   const [betTo, setBetTo] = useState(300);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,9 +82,12 @@ export function App() {
     if (!authSession) return;
     let socket: WebSocket | null = null;
     let closed = false;
-    void getSession()
-      .then((next) => {
-        if (!closed) setSession(next);
+    void Promise.all([getSession(), getTable()])
+      .then(([nextSession, nextTable]) => {
+        if (closed) return;
+        setSession(nextSession);
+        setTable(nextTable);
+        if (nextTable) setMode("friend");
       })
       .catch((err) => {
         if (!closed) setError(err instanceof Error ? err.message : "Could not load your table");
@@ -83,6 +99,17 @@ export function App() {
           return;
         }
         socket = next;
+        next.addEventListener("message", (event) => {
+          try {
+            const payload = JSON.parse(String(event.data)) as { type?: string; table?: TablePayload | null };
+            if (payload.type === "table") {
+              setTable(payload.table ?? null);
+              if (payload.table) setMode("friend");
+            }
+          } catch {
+            // Ignore malformed socket payloads and keep the last known table.
+          }
+        });
         next.addEventListener("close", () => {
           if (!closed) setError("The play socket disconnected. Refresh and sign in again.");
         });
@@ -96,30 +123,53 @@ export function App() {
     };
   }, [authSession]);
 
-  const hand = session?.hand ?? null;
-  const hero = hand?.players[0];
-  const villain = hand?.players[1];
+  const friendMode = mode === "friend";
+  const view = friendMode ? table : session;
+  const hand = view?.hand ?? null;
+  const heroIndex = hand?.hero ?? 0;
+  const villainIndex = heroIndex === 0 ? 1 : 0;
+  const hero = hand?.players[heroIndex];
+  const villain = hand?.players[villainIndex];
   const legal = hand?.legal;
-  const heroTurn = Boolean(session?.mode === "play" && hand && hand.street !== "complete" && hand.toAct === 0);
+  const heroTurn = friendMode
+    ? Boolean(table && !table.paused && hand && hand.street !== "complete" && hand.toAct === hand.hero)
+    : Boolean(session?.mode === "play" && hand && hand.street !== "complete" && hand.toAct === hand.hero);
 
   const slider = useMemo(() => {
     if (!legal) return { min: 0, max: 0 };
     return { min: legal.minTo, max: legal.maxTo };
   }, [legal]);
 
-  async function run(task: () => Promise<SessionPayload>) {
+  function applyBetHint(nextHandState: SessionPayload["hand"] | TablePayload["hand"]) {
+    if (!nextHandState?.legal) return;
+    const open =
+      nextHandState.street === "preflop" && nextHandState.currentBet <= 100
+        ? 250
+        : Math.max(nextHandState.legal.minTo, Math.round(nextHandState.pot / 2));
+    setBetTo(Math.min(nextHandState.legal.maxTo, Math.max(nextHandState.legal.minTo, open)));
+  }
+
+  async function runSession(task: () => Promise<SessionPayload>) {
     setBusy(true);
     setError(null);
     try {
       const next = await task();
       setSession(next);
-      if (next.hand?.legal) {
-        const open =
-          next.hand.street === "preflop" && next.hand.currentBet <= 100
-            ? 250
-            : Math.max(next.hand.legal.minTo, Math.round(next.hand.pot / 2));
-        setBetTo(Math.min(next.hand.legal.maxTo, Math.max(next.hand.legal.minTo, open)));
-      }
+      applyBetHint(next.hand);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runTable(task: () => Promise<TablePayload | null>) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await task();
+      setTable(next);
+      applyBetHint(next?.hand ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -139,6 +189,16 @@ export function App() {
     return <AuthScreen onSignedIn={setAuthSession} />;
   }
 
+  const villainName = friendMode
+    ? table?.opponent.seated
+      ? table.opponent.connected
+        ? "Friend"
+        : "Friend disconnected"
+      : "Waiting for friend"
+    : session?.mode === "demo"
+      ? OPPONENTS.find((item) => item.id === session.demoOpponent)?.name
+      : OPPONENTS.find((item) => item.id === session?.opponent)?.name ?? "Villain";
+
   return (
     <div className="app">
       <header>
@@ -148,8 +208,8 @@ export function App() {
         </div>
         <div className="header-side">
           <p className="lede">
-            Play 100 bb heads-up against opponents with different skill and rationality. The coach grades each decision
-            against an abstracted MCCFR strategy.
+            Play 100 bb heads-up against the coach opponents or a signed-in friend. Hole cards stay private until
+            showdown.
           </p>
           <div className="account">
             <span>{authSession.email}</span>
@@ -159,6 +219,7 @@ export function App() {
                 signOut();
                 setAuthSession(null);
                 setSession(null);
+                setTable(null);
                 setError(null);
               }}
             >
@@ -171,64 +232,116 @@ export function App() {
       <section className="controls">
         <label>
           Mode
-          <select value={mode} onChange={(event) => setMode(event.target.value as "play" | "demo")}>
+          <select value={mode} onChange={(event) => setMode(event.target.value as PlayMode)}>
             <option value="play">Play a seat</option>
             <option value="demo">Watch GTO vs opponent</option>
+            <option value="friend">Play a friend</option>
           </select>
         </label>
-        <label>
-          {mode === "play" ? "Opponent" : "GTO opponent"}
-          <select
-            value={mode === "play" ? opponent : demoOpponent}
-            onChange={(event) =>
-              mode === "play"
-                ? setOpponent(event.target.value as OpponentId)
-                : setDemoOpponent(event.target.value as OpponentId)
-            }
-          >
-            {OPPONENTS.filter((item) => mode === "play" || item.id !== "gto").map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={hiddenCoach} onChange={(event) => setHiddenCoach(event.target.checked)} />
-          Hide coach until the hand ends
-        </label>
-        <button
-          disabled={busy}
-          onClick={() =>
-            run(() =>
-              startSession({
-                opponent,
-                hiddenCoach,
-                mode,
-                demoOpponent,
-              }),
-            )
-          }
-        >
-          {session ? "New session" : "Start session"}
-        </button>
+        {friendMode ? (
+          <>
+            <label className="check">
+              <input type="checkbox" checked={hiddenCoach} onChange={(event) => setHiddenCoach(event.target.checked)} />
+              Hide coach until the hand ends
+            </label>
+            {!table ? (
+              <>
+                <button disabled={busy} onClick={() => runTable(() => createTable({ hiddenCoach }))}>
+                  Create table
+                </button>
+                <label>
+                  Invite code
+                  <input
+                    type="text"
+                    value={inviteInput}
+                    maxLength={6}
+                    autoCapitalize="characters"
+                    onChange={(event) => setInviteInput(event.target.value.toUpperCase())}
+                    placeholder="ABC123"
+                  />
+                </label>
+                <button
+                  disabled={busy || inviteInput.trim().length < 6}
+                  onClick={() => runTable(() => joinTable({ code: inviteInput, hiddenCoach }))}
+                >
+                  Join table
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="invite">
+                  Invite code <strong>{table.inviteCode}</strong>
+                </p>
+                <button disabled={busy} onClick={() => runTable(() => leaveTable())}>
+                  Leave table
+                </button>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <label>
+              {mode === "play" ? "Opponent" : "GTO opponent"}
+              <select
+                value={mode === "play" ? opponent : demoOpponent}
+                onChange={(event) =>
+                  mode === "play"
+                    ? setOpponent(event.target.value as OpponentId)
+                    : setDemoOpponent(event.target.value as OpponentId)
+                }
+              >
+                {OPPONENTS.filter((item) => mode === "play" || item.id !== "gto").map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={hiddenCoach} onChange={(event) => setHiddenCoach(event.target.checked)} />
+              Hide coach until the hand ends
+            </label>
+            <button
+              disabled={busy}
+              onClick={() =>
+                runSession(() =>
+                  startSession({
+                    opponent,
+                    hiddenCoach,
+                    mode: mode === "demo" ? "demo" : "play",
+                    demoOpponent,
+                  }),
+                )
+              }
+            >
+              {session ? "New session" : "Start session"}
+            </button>
+          </>
+        )}
       </section>
 
       {error ? <p className="error">{error}</p> : null}
+      {friendMode && table?.status === "waiting" ? (
+        <p className="hint">Share the invite code with a signed-in friend. The hand starts when they join.</p>
+      ) : null}
+      {friendMode && table?.paused ? <p className="error">{table.pauseReason ?? "Table is paused"}</p> : null}
+      {friendMode && table?.opponent.seated && !table.opponent.connected && !table.paused ? (
+        <p className="hint">Your friend disconnected. Their seat is held for a short reconnect window.</p>
+      ) : null}
 
       <main>
         <section className="table-wrap">
           <div className="table">
             <div className="seat villain">
               <div className="meta">
-                <strong>{session?.mode === "demo" ? OPPONENTS.find((item) => item.id === session.demoOpponent)?.name : OPPONENTS.find((item) => item.id === session?.opponent)?.name ?? "Villain"}</strong>
+                <strong>{villainName}</strong>
                 <span>{villain ? bb(villain.stack) : "100.0 bb"}</span>
               </div>
               <div className="hole">
                 <CardView code={villain?.hole?.[0]} hidden={!villain?.hole} />
                 <CardView code={villain?.hole?.[1]} hidden={!villain?.hole} />
               </div>
-              {hand?.button === 1 ? <span className="button">BTN</span> : null}
+              {hand?.button === villainIndex ? <span className="button">BTN</span> : null}
             </div>
 
             <div className="board">
@@ -248,27 +361,48 @@ export function App() {
                 <CardView code={hero?.hole?.[1]} hidden={!hero?.hole} />
               </div>
               <div className="meta">
-                <strong>{session?.mode === "demo" ? "GTO" : "You"}</strong>
+                <strong>{session?.mode === "demo" && !friendMode ? "GTO" : "You"}</strong>
                 <span>{hero ? bb(hero.stack) : "100.0 bb"}</span>
               </div>
-              {hand?.button === 0 ? <span className="button">BTN</span> : null}
+              {hand?.button === heroIndex ? <span className="button">BTN</span> : null}
             </div>
           </div>
 
           {heroTurn && legal ? (
             <div className="actions">
               {legal.fold ? (
-                <button disabled={busy} onClick={() => run(() => sendAction({ type: "fold" }))}>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    friendMode
+                      ? runTable(() => sendTableAction({ type: "fold" }))
+                      : runSession(() => sendAction({ type: "fold" }))
+                  }
+                >
                   Fold
                 </button>
               ) : null}
               {legal.check ? (
-                <button disabled={busy} onClick={() => run(() => sendAction({ type: "check" }))}>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    friendMode
+                      ? runTable(() => sendTableAction({ type: "check" }))
+                      : runSession(() => sendAction({ type: "check" }))
+                  }
+                >
                   Check
                 </button>
               ) : null}
               {legal.call ? (
-                <button disabled={busy} onClick={() => run(() => sendAction({ type: "call" }))}>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    friendMode
+                      ? runTable(() => sendTableAction({ type: "call" }))
+                      : runSession(() => sendAction({ type: "call" }))
+                  }
+                >
                   Call {bb(legal.callAmount)}
                 </button>
               ) : null}
@@ -284,36 +418,53 @@ export function App() {
                   />
                   <button
                     disabled={busy}
-                    onClick={() =>
-                      run(() => sendAction({ type: legal.raise ? "raise" : "bet", amount: Math.min(Math.max(betTo, slider.min), slider.max) }))
-                    }
+                    onClick={() => {
+                      const action = {
+                        type: legal.raise ? "raise" : "bet",
+                        amount: Math.min(Math.max(betTo, slider.min), slider.max),
+                      };
+                      return friendMode ? runTable(() => sendTableAction(action)) : runSession(() => sendAction(action));
+                    }}
                   >
                     {legal.raise ? "Raise to" : "Bet"} {bb(Math.min(Math.max(betTo, slider.min), slider.max))}
                   </button>
                 </>
               ) : null}
               {legal.allin ? (
-                <button disabled={busy} onClick={() => run(() => sendAction({ type: "allin" }))}>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    friendMode
+                      ? runTable(() => sendTableAction({ type: "allin" }))
+                      : runSession(() => sendAction({ type: "allin" }))
+                  }
+                >
                   All-in {bb(legal.allinTo)}
                 </button>
               ) : null}
             </div>
           ) : null}
 
-          {hand?.street === "complete" ? (
+          {hand?.street === "complete" && !(friendMode && table?.paused) ? (
             <div className="actions">
-              <button disabled={busy} onClick={() => run(() => nextHand())}>
+              <button
+                disabled={busy}
+                onClick={() => (friendMode ? runTable(() => nextTableHand()) : runSession(() => nextHand()))}
+              >
                 Next hand
               </button>
-              {session?.hiddenCoach ? (
-                <button disabled={busy} onClick={() => run(() => showReview())}>
+              {view?.hiddenCoach ? (
+                <button
+                  disabled={busy}
+                  onClick={() => (friendMode ? runTable(() => showTableReview()) : runSession(() => showReview()))}
+                >
                   Show review
                 </button>
               ) : null}
             </div>
           ) : null}
 
-          {session?.mode === "demo" && hand?.street === "complete" ? (
+          {session?.mode === "demo" && !friendMode && hand?.street === "complete" ? (
             <p className="hint">Demo mode auto-plays the next hand after you click Next hand.</p>
           ) : null}
         </section>
@@ -321,12 +472,17 @@ export function App() {
         <aside>
           <section className="panel">
             <h2>Coach</h2>
-            {session?.advice ? (
+            {friendMode && table && hand && hand.street !== "complete" && hand.toAct === hand.hero && !table.advice ? (
+              <button disabled={busy} onClick={() => runTable(() => askTableCoach())}>
+                Ask coach
+              </button>
+            ) : null}
+            {view?.advice ? (
               <>
-                <p className="source">{session.advice.source === "blueprint" ? "Trained solver mix" : "Fallback mix"}</p>
-                <p>{session.advice.reason}</p>
+                <p className="source">{view.advice.source === "blueprint" ? "Trained solver mix" : "Fallback mix"}</p>
+                <p>{view.advice.reason}</p>
                 <ul className="mix">
-                  {session.advice.mix.map((item) => (
+                  {view.advice.mix.map((item) => (
                     <li key={item.code}>
                       <span>{item.label}</span>
                       <strong>{(item.frequency * 100).toFixed(0)}%</strong>
@@ -337,17 +493,21 @@ export function App() {
               </>
             ) : (
               <p>
-                {session?.hiddenCoach
-                  ? "Coach is hidden until the hand ends."
-                  : hand?.street === "complete"
-                    ? "Hand complete. Review the decisions below."
-                    : "Start a session to see GTO advice."}
+                {friendMode
+                  ? table
+                    ? "Coach advice is optional and stays private to you."
+                    : "Create or join a table to play a friend."
+                  : view?.hiddenCoach
+                    ? "Coach is hidden until the hand ends."
+                    : hand?.street === "complete"
+                      ? "Hand complete. Review the decisions below."
+                      : "Start a session to see GTO advice."}
               </p>
             )}
-            {session?.review?.length ? (
+            {view?.review?.length ? (
               <div className="review">
                 <h3>This hand</h3>
-                {session.review.map((grade, index) => (
+                {view.review.map((grade, index) => (
                   <p key={index} className={grade.gtoMatch ? "ok" : "leak"}>
                     {grade.note}
                   </p>
@@ -357,33 +517,33 @@ export function App() {
           </section>
 
           <section className="panel">
-            <h2>Session</h2>
+            <h2>{friendMode ? "Table" : "Session"}</h2>
             <dl>
               <div>
                 <dt>Hands</dt>
-                <dd>{session?.handsPlayed ?? 0}</dd>
+                <dd>{view?.handsPlayed ?? 0}</dd>
               </div>
               <div>
                 <dt>Net</dt>
-                <dd>{(session?.heroNetBb ?? 0).toFixed(1)} bb</dd>
+                <dd>{(view?.heroNetBb ?? 0).toFixed(1)} bb</dd>
               </div>
               <div>
                 <dt>bb/100</dt>
-                <dd>{(session?.bbPer100 ?? 0).toFixed(1)}</dd>
+                <dd>{(view?.bbPer100 ?? 0).toFixed(1)}</dd>
               </div>
               <div>
                 <dt>GTO match</dt>
-                <dd>{((session?.gtoMatchRate ?? 0) * 100).toFixed(0)}%</dd>
+                <dd>{((view?.gtoMatchRate ?? 0) * 100).toFixed(0)}%</dd>
               </div>
             </dl>
-            {session?.leaks?.length ? (
-              <p>Largest leaks: {session.leaks.map((leak) => `${leak.label} ×${leak.count}`).join(", ")}</p>
+            {view?.leaks?.length ? (
+              <p>Largest leaks: {view.leaks.map((leak) => `${leak.label} ×${leak.count}`).join(", ")}</p>
             ) : (
               <p>No graded leaks yet.</p>
             )}
-            {session?.blueprint ? (
+            {view?.blueprint ? (
               <p className="hint">
-                Blueprint: {session.blueprint.infosets} infosets from {session.blueprint.iterations} iterations.
+                Blueprint: {view.blueprint.infosets} infosets from {view.blueprint.iterations} iterations.
               </p>
             ) : (
               <p className="hint">No blueprint loaded yet. The server trains one on first start.</p>
