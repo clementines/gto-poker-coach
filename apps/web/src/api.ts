@@ -1,3 +1,5 @@
+import { getAccessToken } from "./auth";
+
 export type OpponentId = "recreational" | "amateur" | "tag" | "gto" | "exploiter";
 
 export interface LegalActions {
@@ -74,9 +76,16 @@ export interface SessionPayload {
 }
 
 async function request(path: string, init?: RequestInit): Promise<SessionPayload> {
+  const token = await getAccessToken();
+  if (!token) {
+    throw new Error("Sign in required");
+  }
+  const headers = new Headers(init?.headers);
+  headers.set("Content-Type", "application/json");
+  headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
     ...init,
+    headers,
   });
   const data = await response.json();
   if (!response.ok) {

@@ -1,8 +1,12 @@
 import cors from "cors";
+import { config as loadEnv } from "dotenv";
 import express from "express";
 import { existsSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+import { extractSocketToken, missingCognitoConfig, requireAuth, verifyAccessToken } from "./auth.js";
 import {
   advise,
   applyAction,
@@ -27,6 +31,7 @@ import {
 } from "@gto/engine";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+loadEnv({ path: resolve(root, ".env") });
 const blueprintPath = resolve(root, "data/blueprint.json");
 const webDist = resolve(root, "apps/web/dist");
 
@@ -195,6 +200,10 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+app.use("/api", (req, res, next) => {
+  void requireAuth(req, res, next);
+});
+
 app.post("/api/session/start", (req, res) => {
   ensureBlueprint();
   const opponent = (req.body?.opponent ?? "tag") as OpponentId;
@@ -284,8 +293,42 @@ if (existsSync(webDist)) {
 
 const port = Number(process.env.PORT ?? 8787);
 ensureBlueprint();
-app.listen(port, "127.0.0.1", () => {
+const server = createServer(app);
+const sockets = new WebSocketServer({ noServer: true });
+
+server.on("upgrade", (req, socket, head) => {
+  const pathname = new URL(req.url ?? "", "http://localhost").pathname;
+  if (pathname !== "/ws") {
+    socket.destroy();
+    return;
+  }
+  const token = extractSocketToken(req);
+  if (!token) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  void verifyAccessToken(token)
+    .then((user) => {
+      sockets.handleUpgrade(req, socket, head, (ws) => {
+        ws.send(JSON.stringify({ type: "ready", sub: user.sub }));
+      });
+    })
+    .catch((error: unknown) => {
+      const status =
+        typeof error === "object" && error !== null && "status" in error ? Number((error as { status: number }).status) : 401;
+      const line = status === 503 ? "HTTP/1.1 503 Service Unavailable" : "HTTP/1.1 401 Unauthorized";
+      socket.write(`${line}\r\nConnection: close\r\n\r\n`);
+      socket.destroy();
+    });
+});
+
+server.listen(port, "127.0.0.1", () => {
   console.log(`GTO coach server on http://127.0.0.1:${port}`);
+  const missing = missingCognitoConfig();
+  if (missing.length) {
+    console.log(`Cognito auth is not configured. Missing ${missing.join(", ")}. Play APIs will reject requests.`);
+  }
   if (blueprint) {
     console.log(`Blueprint ${blueprint.infosets} infosets, ${blueprint.iterations} iterations`);
   }

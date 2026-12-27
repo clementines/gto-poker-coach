@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "npm run build -w @gto/engine && concurrently -n server,web -c cyan,magenta \"npm run dev -w @gto/server\" \"npm run dev -w @gto/web\"",
     "build": "npm run build -w @gto/engine && npm run build -w @gto/training && npm run build -w @gto/server && npm run build -w @gto/web",
-    "test": "npm run test -w @gto/engine",
+    "test": "npm run test -w @gto/engine && npm run test -w @gto/server",
     "train:kuhn": "npm run build -w @gto/engine && npm run kuhn -w @gto/training",
     "train": "npm run build -w @gto/engine && npm run train -w @gto/training",
     "start": "npm run build && npm run start -w @gto/server"
