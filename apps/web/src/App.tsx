@@ -20,6 +20,7 @@ import {
 import { AuthScreen } from "./AuthScreen";
 import { restoreSession, signOut, type CognitoSession } from "./auth";
 import { connectPlaySocket } from "./socket";
+import { useTableSounds, useUnlockTableAudio } from "./useTableSounds";
 
 const OPPONENTS: Array<{ id: OpponentId; name: string; blurb: string }> = [
   { id: "recreational", name: "Recreational", blurb: "Loose, passive, calls too much" },
@@ -65,6 +66,14 @@ export function App() {
   const [betTo, setBetTo] = useState(300);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [playReady, setPlayReady] = useState(false);
+
+  const friendMode = mode === "friend";
+  const view = friendMode ? table : session;
+  const hand = view?.hand ?? null;
+  const soundSource = friendMode ? "friend" : "ai";
+  useUnlockTableAudio(Boolean(authSession));
+  const soundLog = useTableSounds(Boolean(authSession) && playReady, soundSource, hand);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,18 +88,26 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!authSession) return;
+    if (!authSession) {
+      setPlayReady(false);
+      return;
+    }
     let socket: WebSocket | null = null;
     let closed = false;
+    setPlayReady(false);
     void Promise.all([getSession(), getTable()])
       .then(([nextSession, nextTable]) => {
         if (closed) return;
         setSession(nextSession);
         setTable(nextTable);
         if (nextTable) setMode("friend");
+        setPlayReady(true);
       })
       .catch((err) => {
-        if (!closed) setError(err instanceof Error ? err.message : "Could not load your table");
+        if (!closed) {
+          setError(err instanceof Error ? err.message : "Could not load your table");
+          setPlayReady(true);
+        }
       });
     void connectPlaySocket()
       .then((next) => {
@@ -123,9 +140,6 @@ export function App() {
     };
   }, [authSession]);
 
-  const friendMode = mode === "friend";
-  const view = friendMode ? table : session;
-  const hand = view?.hand ?? null;
   const heroIndex = hand?.hero ?? 0;
   const villainIndex = heroIndex === 0 ? 1 : 0;
   const hero = hand?.players[heroIndex];
@@ -220,6 +234,7 @@ export function App() {
                 setAuthSession(null);
                 setSession(null);
                 setTable(null);
+                setPlayReady(false);
                 setError(null);
               }}
             >
@@ -321,6 +336,9 @@ export function App() {
       </section>
 
       {error ? <p className="error">{error}</p> : null}
+      <p className="sr-only" data-testid="table-sound-log" aria-live="polite">
+        {soundLog.join(" ")}
+      </p>
       {friendMode && table?.status === "waiting" ? (
         <p className="hint">Share the invite code with a signed-in friend. The hand starts when they join.</p>
       ) : null}
