@@ -72,6 +72,7 @@ One signed-in player creates a table and shares the short invite code. The other
 - Play a friend at an invite-code table
 - See the solver mix, equity, pot odds, and a short reason for the current spot
 - Hide the coach until the hand ends, then review
+- Hear short table sounds for deals, both seats' actions, and the end of a hand
 - Track bb/100, GTO match rate, and the most common leaks
 
 ## Training
